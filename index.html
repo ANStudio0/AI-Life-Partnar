@@ -1,0 +1,272 @@
+import React, { useState, useRef, useEffect } from 'react';
+import axios from 'axios';
+import { Mic, Send, Image, Upload, User, Bot, Menu, X } from 'lucide-react';
+
+interface Message {
+  id: string;
+  text: string;
+  isUser: boolean;
+  image?: string;
+  file?: File;
+  timestamp: Date;
+}
+
+const App: React.FC = () => {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState('');
+  const [isRecording, setIsRecording] = useState(false);
+  const [showLogin, setShowLogin] = useState(true);
+  const [userName, setUserName] = useState('');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const mediaRecorderRef = useRef<any>(null);
+
+  // Scroll to bottom
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  // AI Response using free HuggingFace API
+  const getAIResponse = async (userMessage: string): Promise<string> => {
+    try {
+      const response = await axios.post(
+        'https://api-inference.huggingface.co/models/microsoft/DialoGPT-medium',
+        { inputs: userMessage },
+        { headers: { 'Authorization': 'Bearer hf_your_token_here' } } // Free token from huggingface.co
+      );
+      return response.data[0]?.generated_text || "Hey 👋 I'm researching that for you!";
+    } catch {
+      // Fallback responses
+      if (userMessage.toLowerCase().includes('name')) {
+        return "Hey 👋 My name is AI Life Partner";
+      }
+      return "That's interesting! Tell me more about it. I'm here to help with research and answers from across the web.";
+    }
+  };
+
+  // Send message
+  const sendMessage = async () => {
+    if (!input.trim() || loading) return;
+    
+    const userMsg: Message = {
+      id: Date.now().toString(),
+      text: input,
+      isUser: true,
+      timestamp: new Date()
+    };
+    
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+
+    // Get AI response
+    const aiResponse = await getAIResponse(input);
+    const aiMsg: Message = {
+      id: (Date.now() + 1).toString(),
+      text: aiResponse,
+      isUser: false,
+      timestamp: new Date()
+    };
+    
+    setMessages(prev => [...prev, aiMsg]);
+    setLoading(false);
+  };
+
+  // Voice recording
+  const startRecording = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorderRef.current = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+
+    mediaRecorderRef.current.ondataavailable = (e) => chunks.push(e.data);
+    mediaRecorderRef.current.onstop = async () => {
+      const audioBlob = new Blob(chunks, { type: 'audio/wav' });
+      // Convert to text (simplified - use real STT service)
+      const userMsg: Message = {
+        id: Date.now().toString(),
+        text: '[Voice message] "Hello from voice!"',
+        isUser: true,
+        timestamp: new Date()
+      };
+      setMessages(prev => [...prev, userMsg]);
+      setIsRecording(false);
+      stream.getTracks().forEach(track => track.stop());
+    };
+
+    mediaRecorderRef.current.start();
+    setIsRecording(true);
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  // Login handler
+  const handleLogin = () => {
+    if (userName.trim()) {
+      setIsLoggedIn(true);
+      setShowLogin(false);
+      setMessages([]);
+    }
+  };
+
+  if (showLogin) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-500 to-blue-600 flex items-center justify-center p-4">
+        <div className="bg-white/20 backdrop-blur-xl rounded-2xl p-8 max-w-md w-full border border-white/30">
+          <div className="text-center mb-8">
+            <div className="w-24 h-24 bg-white/20 rounded-full mx-auto mb-4 flex items-center justify-center">
+              <Bot className="w-12 h-12 text-white" />
+            </div>
+            <h1 className="text-3xl font-bold text-white mb-2">AI Life Partner</h1>
+            <p className="text-white/80">Your universal AI companion</p>
+          </div>
+          
+          <div className="space-y-4">
+            <input
+              type="text"
+              placeholder="Enter your name"
+              value={userName}
+              onChange={(e) => setUserName(e.target.value)}
+              className="w-full p-4 bg-white/20 rounded-xl text-white placeholder-white/70 border border-white/30 focus:outline-none focus:border-white/50"
+            />
+            <button
+              onClick={handleLogin}
+              className="w-full bg-white text-purple-600 p-4 rounded-xl font-bold hover:bg-white/90 transition-all duration-200"
+            >
+              Start Chatting
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen flex flex-col bg-gray-50">
+      {/* Header */}
+      <div className="bg-white border-b shadow-sm p-4 flex items-center justify-between">
+        <div className="flex items-center space-x-3">
+          <div className="w-10 h-10 bg-gradient-to-r from-purple-500 to-blue-600 rounded-full flex items-center justify-center">
+            <Bot className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h1 className="font-bold text-xl text-gray-900">AI Life Partner</h1>
+            <p className="text-sm text-gray-500">Online</p>
+          </div>
+        </div>
+        <div className="flex items-center space-x-2">
+          <span className="text-sm text-gray-500">Hi, {userName}!</span>
+        </div>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.map((message) => (
+          <div
+            key={message.id}
+            className={`flex ${message.isUser ? 'justify-end' : 'justify-start'}`}
+          >
+            <div
+              className={`max-w-xs lg:max-w-md px-4 py-3 rounded-2xl shadow ${
+                message.isUser
+                  ? 'bg-gradient-to-r from-purple-500 to-blue-600 text-white'
+                  : 'bg-white border'
+              }`}
+            >
+              {message.image && (
+                <img src={message.image} alt="Generated" className="rounded-lg mb-2 max-w-full" />
+              )}
+              <p>{message.text}</p>
+              <p className={`text-xs mt-1 ${
+                message.isUser ? 'text-purple-100' : 'text-gray-500'
+              }`}>
+                {message.timestamp.toLocaleTimeString()}
+              </p>
+            </div>
+          </div>
+        ))}
+        
+        {loading && (
+          <div className="flex justify-start">
+            <div className="bg-white border px-4 py-3 rounded-2xl shadow animate-pulse">
+              <div className="h-4 bg-gray-200 rounded w-48 mb-2"></div>
+              <div className="h-4 bg-gray-200 rounded w-32"></div>
+            </div>
+          </div>
+        )}
+        
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input */}
+      <div className="bg-white border-t p-4">
+        <div className="max-w-4xl mx-auto flex items-end space-x-3">
+          <div className="flex-1 bg-gray-100 rounded-2xl p-3 flex items-center space-x-3">
+            <label className="cursor-pointer p-2 hover:bg-gray-200 rounded-lg transition-colors">
+              <Upload className="w-5 h-5 text-gray-500" />
+              <input
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                      setMessages(prev => [...prev, {
+                        id: Date.now().toString(),
+                        text: `File: ${file.name}`,
+                        isUser: true,
+                        file,
+                        timestamp: new Date()
+                      }]);
+                    };
+                    reader.readAsDataURL(file);
+                  }
+                }}
+                accept="image/*,audio/*,.pdf,.txt"
+              />
+            </label>
+            
+            <button
+              onClick={isRecording ? stopRecording : startRecording}
+              className={`p-3 rounded-xl transition-all ${
+                isRecording
+                  ? 'bg-red-500 text-white hover:bg-red-600'
+                  : 'bg-gray-200 hover:bg-gray-300 text-gray-600'
+              }`}
+            >
+              <Mic className="w-5 h-5" />
+            </button>
+            
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
+              placeholder="Message AI Life Partner..."
+              className="flex-1 bg-transparent outline-none text-gray-800 placeholder-gray-500"
+            />
+            
+            <button
+              onClick={sendMessage}
+              disabled={!input.trim() || loading}
+              className="p-3 bg-gradient-to-r from-purple-500 to-blue-600 text-white rounded-xl hover:from-purple-600 hover:to-blue-700 disabled:opacity-50 transition-all"
+            >
+              <Send className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default App;
+
